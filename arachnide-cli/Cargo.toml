@@ -1,0 +1,10 @@
+[package]
+name = "arachnide-cli"
+version = "1.0.0"
+edition = "2021"
+
+[dependencies]
+arachnide-core = { path = "../arachnide-core" }
+tokio = { version = "1", features = ["full"] }
+clap = { version = "4", features = ["derive"] }
+serde_json = "1"

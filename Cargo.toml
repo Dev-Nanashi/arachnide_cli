@@ -1,0 +1,6 @@
+[workspace]
+members = [
+    "arachnide-core",
+    "arachnide-cli",
+]
+resolver = "2"
