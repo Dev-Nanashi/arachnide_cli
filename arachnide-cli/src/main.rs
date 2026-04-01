@@ -19,6 +19,17 @@ struct Args {
     insecure: bool,
 }
 
+/// Classifies a single link into "category", "page", or "other".
+fn classify(link: &str) -> &'static str {
+    if link.contains("/category/") {
+        "category"
+    } else if link.contains("/catalogue/") {
+        "page"
+    } else {
+        "other"
+    }
+}
+
 #[tokio::main]
 async fn main() {
     let args = Args::parse();
@@ -39,20 +50,47 @@ async fn main() {
     });
 
     while let Some(event) = rx.recv().await {
-        // Summarise links: total count + first 10 only to reduce output noise
-        let link_count = event.links.len();
-        let sample_links: Vec<&String> = event.links.iter().take(10).collect();
+        // Sort a local copy lexicographically before bucketing
+        let mut sorted = event.links.clone();
+        sorted.sort();
 
-        let summary = serde_json::json!({
+        let mut categories: Vec<&String> = Vec::new();
+        let mut pages: Vec<&String> = Vec::new();
+        let mut other: Vec<&String> = Vec::new();
+
+        for link in &sorted {
+            match classify(link) {
+                "category" => categories.push(link),
+                "page"     => pages.push(link),
+                _          => other.push(link),
+            }
+        }
+
+        let total_links     = event.links.len();
+        let category_count  = categories.len();
+        let page_count      = pages.len();
+        let other_count     = other.len();
+
+        // Take first 5 from each bucket as the recon sample
+        let sample_categories: Vec<&&String> = categories.iter().take(5).collect();
+        let sample_pages:      Vec<&&String> = pages.iter().take(5).collect();
+
+        let output = serde_json::json!({
             "url":          event.url,
             "status":       event.status,
             "depth":        event.depth,
             "content_type": event.content_type,
-            "link_count":   link_count,
-            "sample_links": sample_links,
+            "summary": {
+                "total_links": total_links,
+                "categories":  category_count,
+                "pages":       page_count,
+                "other":       other_count,
+            },
+            "sample_categories": sample_categories,
+            "sample_pages":      sample_pages,
         });
 
-        match serde_json::to_string(&summary) {
+        match serde_json::to_string(&output) {
             Ok(line) => println!("{}", line),
             Err(e)   => eprintln!("[cli] Serialization error: {}", e),
         }
