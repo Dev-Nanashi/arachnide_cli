@@ -1,14 +1,20 @@
-// parser: Pure HTML link extraction — no side effects.
-// Uses the `scraper` crate to parse DOM and select link-bearing elements.
-// Normalizes relative URLs against the page's base URL.
-
 use scraper::{Html, Selector};
 use url::Url;
+use std::collections::HashSet;
 
-/// Extracts all navigable links from an HTML document.
-/// Handles <a href>, <link href>, <script src>, <img src> attributes.
-/// Relative URLs are resolved against `base_url`.
-/// Returns only valid, absolute URLs.
+/// Noise extensions filtered out to reduce irrelevant links in crawl output.
+const FILTERED_EXTENSIONS: &[&str] = &[".jpg", ".jpeg", ".png", ".gif", ".css", ".js", ".ico", ".svg", ".woff", ".woff2"];
+
+/// Returns true if the URL ends with a filtered extension (case-insensitive).
+fn is_noise(url: &str) -> bool {
+    let lower = url.to_lowercase();
+    // Strip query string before checking extension
+    let path = lower.split('?').next().unwrap_or(&lower);
+    FILTERED_EXTENSIONS.iter().any(|ext| path.ends_with(ext))
+}
+
+/// Extracts unique, navigable links from an HTML document.
+/// Filters static assets and deduplicates via HashSet before returning.
 pub fn extract_links(html: &str, base_url: &str) -> Vec<String> {
     let base = match Url::parse(base_url) {
         Ok(u) => u,
@@ -16,9 +22,8 @@ pub fn extract_links(html: &str, base_url: &str) -> Vec<String> {
     };
 
     let document = Html::parse_document(html);
-    let mut links = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
 
-    // Each tuple: (CSS selector, attribute holding the URL)
     let targets = [
         ("a[href]", "href"),
         ("link[href]", "href"),
@@ -27,7 +32,6 @@ pub fn extract_links(html: &str, base_url: &str) -> Vec<String> {
     ];
 
     for (selector_str, attr) in &targets {
-        // Selector::parse returns Err only on malformed strings — these are static
         let selector = match Selector::parse(selector_str) {
             Ok(s) => s,
             Err(_) => continue,
@@ -35,16 +39,18 @@ pub fn extract_links(html: &str, base_url: &str) -> Vec<String> {
 
         for element in document.select(&selector) {
             if let Some(raw) = element.value().attr(attr) {
-                // Resolve relative URLs (e.g. "/admin") against the base
                 if let Ok(resolved) = base.join(raw) {
-                    // Only keep http/https — discard mailto:, javascript:, etc.
                     if resolved.scheme() == "http" || resolved.scheme() == "https" {
-                        links.push(resolved.to_string());
+                        let url_str = resolved.to_string();
+                        // Skip static noise and insert only unseen URLs
+                        if !is_noise(&url_str) {
+                            seen.insert(url_str);
+                        }
                     }
                 }
             }
         }
     }
 
-    links
+    seen.into_iter().collect()
 }
