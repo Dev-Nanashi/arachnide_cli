@@ -50,13 +50,12 @@ async fn main() {
     });
 
     while let Some(event) = rx.recv().await {
-        // Sort a local copy lexicographically before bucketing
         let mut sorted = event.links.clone();
         sorted.sort();
 
         let mut categories: Vec<&String> = Vec::new();
-        let mut pages: Vec<&String> = Vec::new();
-        let mut other: Vec<&String> = Vec::new();
+        let mut pages:      Vec<&String> = Vec::new();
+        let mut other:      Vec<&String> = Vec::new();
 
         for link in &sorted {
             match classify(link) {
@@ -66,33 +65,43 @@ async fn main() {
             }
         }
 
-        let total_links     = event.links.len();
-        let category_count  = categories.len();
-        let page_count      = pages.len();
-        let other_count     = other.len();
+        let content_type = event.content_type
+            .as_deref()
+            .unwrap_or("unknown");
 
-        // Take first 5 from each bucket as the recon sample
-        let sample_categories: Vec<&&String> = categories.iter().take(5).collect();
-        let sample_pages:      Vec<&&String> = pages.iter().take(5).collect();
+        // Header line — mirrors nmap's single-line host summary
+        println!(
+            "[+] URL: {}  Status: {}  Depth: {}  Content-Type: {}",
+            event.url, event.status, event.depth, content_type
+        );
 
-        let output = serde_json::json!({
-            "url":          event.url,
-            "status":       event.status,
-            "depth":        event.depth,
-            "content_type": event.content_type,
-            "summary": {
-                "total_links": total_links,
-                "categories":  category_count,
-                "pages":       page_count,
-                "other":       other_count,
-            },
-            "sample_categories": sample_categories,
-            "sample_pages":      sample_pages,
-        });
+        // Summary block
+        println!();
+        println!("    Summary:");
+        println!("        Total Links : {}", event.links.len());
+        println!("        Categories  : {}", categories.len());
+        println!("        Pages       : {}", pages.len());
+        println!("        Other       : {}", other.len());
 
-        match serde_json::to_string(&output) {
-            Ok(line) => println!("{}", line),
-            Err(e)   => eprintln!("[cli] Serialization error: {}", e),
+        // Categories block — capped at 5
+        if !categories.is_empty() {
+            println!();
+            println!("    Categories:");
+            for link in categories.iter().take(5) {
+                println!("        - {}", link);
+            }
         }
+
+        // Pages block — capped at 5
+        if !pages.is_empty() {
+            println!();
+            println!("    Pages:");
+            for link in pages.iter().take(5) {
+                println!("        - {}", link);
+            }
+        }
+
+        // Blank line between events for visual separation
+        println!();
     }
 }
