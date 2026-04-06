@@ -107,8 +107,9 @@ async fn main() {
         if d == 0 {
             // Depth 0 is the seed — always exactly one URL, no parent.
             println!("  ┌─[ DEPTH 0 ]────────────────────────────────────────────────");
+            let at_limit = max_depth == 0;
             for ev in &at_depth {
-                print_entry(ev, seed_host.as_deref(), args.no_scope);
+                print_entry(ev, seed_host.as_deref(), at_limit);
             }
         } else {
             // For depth > 0, group by parent URL so it's clear which page
@@ -134,7 +135,8 @@ async fn main() {
                 );
                 let last = children.len().saturating_sub(1);
                 for (i, ev) in children.iter().enumerate() {
-                    print_entry_tree(ev, i == last, seed_host.as_deref(), args.no_scope);
+                    let at_limit = ev.depth >= max_depth;
+                    print_entry_tree(ev, i == last, seed_host.as_deref(), at_limit);
                 }
                 println!("  │");
             }
@@ -156,20 +158,18 @@ async fn main() {
 
 // ── Helpers ───────────────────────────────────────────────────────────────
 
-/// Splits a page's links into (same_host, external).
-/// When no_scope is on everything is treated as same-host (all are crawled).
+/// Splits links into (same_host, external) by hostname — always, regardless of
+/// --no-scope.  Scoping controls what the *crawler* follows; the *display*
+/// always shows every ref so the user can see external hints (GitHub, etc.).
 fn split_links<'a>(
     links: &'a [String],
     seed_host: Option<&str>,
-    no_scope: bool,
 ) -> (Vec<&'a String>, Vec<&'a String>) {
-    if no_scope || seed_host.is_none() {
-        // Scoping off — every link is being followed, nothing is "external"
+    let Some(host) = seed_host else {
         return (links.iter().collect(), vec![]);
-    }
-    let host = seed_host.unwrap();
+    };
     let mut same: Vec<&String> = Vec::new();
-    let mut ext: Vec<&String> = Vec::new();
+    let mut ext: Vec<&String>  = Vec::new();
     for link in links {
         let link_host = Url::parse(link)
             .ok()
@@ -183,14 +183,14 @@ fn split_links<'a>(
     (same, ext)
 }
 
-/// Print the seed URL (depth 0) — no tree connectors.
-fn print_entry(ev: &CrawlEvent, seed_host: Option<&str>, no_scope: bool) {
+/// Print the seed URL (depth 0).
+/// `at_limit` is true when --depth 0, meaning none of the found links will
+/// become tree children — so we list them directly here.
+fn print_entry(ev: &CrawlEvent, seed_host: Option<&str>, at_limit: bool) {
     let ct = ev.content_type.as_deref().unwrap_or("-");
-    println!(
-        "  │  [{}] {}",
-        status_str(ev.status), ev.url
-    );
-    let (same, ext) = split_links(&ev.links, seed_host, no_scope);
+    println!("  │  [{}] {}", status_str(ev.status), ev.url);
+
+    let (same, ext) = split_links(&ev.links, seed_host);
     println!(
         "  │       type: {}  ·  {} link{} found ({} same-host, {} external)",
         ct,
@@ -199,8 +199,18 @@ fn print_entry(ev: &CrawlEvent, seed_host: Option<&str>, no_scope: bool) {
         same.len(),
         ext.len(),
     );
-    // Always show external refs — even with scoping on, the user should see
-    // what external URLs were referenced on the page (github, pastebins, hints).
+
+    // Same-host links won't appear as tree children when at the depth limit —
+    // show them here so they're never invisible.
+    if at_limit && !same.is_empty() {
+        println!("  │       ↳ discovered (depth limit — not crawled):");
+        for link in &same {
+            println!("  │           {}", link);
+        }
+    }
+
+    // External refs are always shown — a GitHub URL or pastebin on a CTF
+    // target could be the most important thing on the page.
     if !ext.is_empty() {
         println!("  │       ↳ external refs (not crawled):");
         for link in &ext {
@@ -209,21 +219,32 @@ fn print_entry(ev: &CrawlEvent, seed_host: Option<&str>, no_scope: bool) {
     }
 }
 
-/// Print a child URL with tree branch connectors, plus any external refs found on it.
-fn print_entry_tree(ev: &CrawlEvent, is_last: bool, seed_host: Option<&str>, no_scope: bool) {
-    let connector     = if is_last { "  │  └──" } else { "  │  ├──" };
-    let continuation  = if is_last { "  │     " } else { "  │  │  " };
+/// Print a child URL with tree branch connectors.
+/// `at_limit` is true when this node is at max depth — its links won't become
+/// tree children, so we list them here.
+fn print_entry_tree(ev: &CrawlEvent, is_last: bool, seed_host: Option<&str>, at_limit: bool) {
+    let connector    = if is_last { "  │  └──" } else { "  │  ├──" };
+    let continuation = if is_last { "  │     " } else { "  │  │  " };
     let ct = ev.content_type.as_deref().unwrap_or("-");
 
     println!(
         "{} [{}] {}  ({})",
-        connector,
-        status_str(ev.status),
-        ev.url,
-        ct
+        connector, status_str(ev.status), ev.url, ct
     );
 
-    let (_, ext) = split_links(&ev.links, seed_host, no_scope);
+    if ev.links.is_empty() {
+        return;
+    }
+
+    let (same, ext) = split_links(&ev.links, seed_host);
+
+    if at_limit && !same.is_empty() {
+        println!("{}  ↳ discovered (depth limit — not crawled):", continuation);
+        for link in &same {
+            println!("{}      {}", continuation, link);
+        }
+    }
+
     if !ext.is_empty() {
         println!("{}  ↳ external refs:", continuation);
         for link in &ext {
