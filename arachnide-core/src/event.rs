@@ -1,11 +1,9 @@
-// event: Defines the CrawlEvent enum and the async channel types used to
+// event: Defines the CrawlEvent struct and the async channel types used to
 // stream results from worker tasks back to the main output loop.
-// Using an enum keeps the event bus typed and exhaustive.
 
 use serde::Serialize;
 
 /// A single crawl result emitted after a URL is fetched and parsed.
-/// Serialized as one JSON line in the output stream.
 #[derive(Debug, Serialize)]
 pub struct CrawlEvent {
     /// The URL that was fetched
@@ -16,6 +14,10 @@ pub struct CrawlEvent {
 
     /// BFS depth at which this URL was discovered
     pub depth: usize,
+
+    /// The URL of the page that contained the link to this URL.
+    /// None for the seed URL (depth 0).
+    pub parent_url: Option<String>,
 
     /// Content-Type header value, if present
     pub content_type: Option<String>,

@@ -1,0 +1,43 @@
+# ── Rust / Cargo ──────────────────────────────────────────────
+target/                  # Compiled artifacts (all profiles)
+**/*.rs.bk                # Rustfmt backup files
+Cargo.lock                # Uncomment below if publishing a lib crate (keep for binaries)
+# Cargo.lock              # Keep committed for binary crates (it is intentionally tracked)
+
+# ── Output directory (--output flag) ──────────────────────────
+/output/                  # Default crawl output folder if user points --output here
+crawl_output/
+
+# ── IDE / Editor ───────────────────────────────────────────────
+.vscode/
+.idea/
+*.iml
+*.suo
+*.user
+*.userosscache
+*.sln.docview
+*.swp
+*.swo
+*~
+
+# ── OS generated ───────────────────────────────────────────────
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+desktop.ini
+
+# ── Environment / secrets ──────────────────────────────────────
+.env
+.env.*
+*.key
+*.pem
+*.p12
+secrets.*
+
+# ── Logs / temp ────────────────────────────────────────────────
+*.log
+tmp/
