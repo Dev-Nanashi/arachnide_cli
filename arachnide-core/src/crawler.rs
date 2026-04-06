@@ -106,17 +106,19 @@ pub async fn run(config: Arc<Config>, tx: EventSender) {
 
                 if link_depth < config.depth {
                     for link in links {
-                        // Domain scope: only follow same-host links.
-                        let same_host = seed_host.as_deref().map_or(true, |seed| {
-                            Url::parse(&link)
-                                .ok()
-                                .and_then(|u| u.host_str().map(|h| h.to_string()))
-                                .as_deref()
-                                == Some(seed)
-                        });
-
-                        if !same_host {
-                            continue;
+                        // Domain scope: skip links outside the seed host unless
+                        // --no-scope was passed, in which case follow everything.
+                        if !config.no_scope {
+                            let same_host = seed_host.as_deref().map_or(true, |seed| {
+                                Url::parse(&link)
+                                    .ok()
+                                    .and_then(|u| u.host_str().map(|h| h.to_string()))
+                                    .as_deref()
+                                    == Some(seed)
+                            });
+                            if !same_host {
+                                continue;
+                            }
                         }
 
                         if visited.insert(link.clone()) {

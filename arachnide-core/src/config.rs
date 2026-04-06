@@ -19,4 +19,9 @@ pub struct Config {
 
     /// When true, TLS certificate errors are ignored (for HTB / self-signed certs)
     pub insecure: bool,
+
+    /// When true, disables same-host scoping — follows links to any domain.
+    /// Default is false (same-host only), which keeps depth meaningful
+    /// and prevents crawling the entire internet from a single page.
+    pub no_scope: bool,
 }

@@ -1,20 +1,21 @@
 # Arachnide
 
 A lightweight, async CLI web crawler written in Rust. Designed for BFS-based
-link discovery on simple/static websites and CTF machines (e.g. HackTheBox).
+link discovery on simple/static websites and CTF machines.
 
 ---
 
 ## Features
 
 - BFS traversal with configurable depth limit
+- Same-host scoping — only follows links on the seed domain (prevents crawling the entire internet)
+- Post-redirect URL tracking — redirect chains never cause the same page to be re-crawled
 - Async HTTP via Tokio + Reqwest with timeout and single retry
-- HTML link extraction (`<a>`, `<link>`, `<script>`, `<img>`)
+- HTML link extraction (`<a>`, `<link>`)
 - Relative URL normalization against base
 - Static asset filtering (`.jpg`, `.png`, `.css`, `.js`, etc.)
 - Per-page link deduplication
-- Basic link categorization (`/category/`, `/catalogue/`)
-- Human-readable, nmap-style CLI output
+- Depth-grouped tree output showing parent→child URL relationships
 - Optional HTML response saving to disk
 - TLS certificate verification toggle (for self-signed certs)
 - Bounded concurrency via Tokio semaphore
@@ -25,8 +26,8 @@ link discovery on simple/static websites and CTF machines (e.g. HackTheBox).
 
 **Requirements:** Rust toolchain (`rustup` recommended), Cargo
 ```bash
-git clone https://github.com/youruser/arachnide.git
-cd arachnide
+git clone https://github.com/Dev-Nanashi/arachnide_cli.git
+cd arachnide_cli
 cargo build --release
 ```
 
@@ -44,13 +45,29 @@ arachnide-cli [OPTIONS]
 
 ### Flags
 
-| Flag              | Default | Description                                          |
-|-------------------|---------|------------------------------------------------------|
-| `--url`           | —       | Target URL to begin crawling from (required)         |
-| `--depth`         | `2`     | Maximum BFS traversal depth (0 = seed URL only)      |
-| `--concurrency`   | `10`    | Max concurrent in-flight HTTP requests               |
-| `--output`        | —       | Directory to save raw HTML responses (optional)      |
-| `--insecure`      | `false` | Disable TLS certificate verification                 |
+| Flag              | Default | Description                                                        |
+|-------------------|---------|---------------------------------------------------------------------------------------------------------------------------------|
+| `--url`           | —       | Target URL to begin crawling from (required)                       |
+| `--depth`         | `2`     | Maximum BFS traversal depth (0 = seed URL only, see below)         |
+| `--concurrency`   | `10`    | Max concurrent in-flight HTTP requests                             |
+| `--output`        | —       | Directory to save raw HTML responses (optional)                    |
+| `--insecure`      | `false` | Disable TLS certificate verification                               |
+| `--no-scope`      | `false` | Follow links to **all** domains, not just the seed host. Use with care — depth ≥2 can expand to millions of URLs. |
+
+### How Depth Works
+
+Depth controls how many "hops" from the seed URL are crawled:
+
+```
+--depth 0  →  seed URL only                          (1 request)
+--depth 1  →  seed + every link on the seed page     (~10–100 requests)
+--depth 2  →  depth 1 + every link on those pages    (~100–10,000 requests)
+--depth 3  →  depth 2 + every link on those pages    (can be 100,000+)
+```
+
+For CTF machines `--depth 2` is almost always sufficient to surface hidden
+paths and admin panels. Combine with same-host scoping (the default) so your
+depth budget stays focused on the target, not external CDNs or social links.
 
 ### Examples
 
@@ -73,37 +90,38 @@ arachnide-cli \
 
 ## Example Output
 ```
-[+] URL: http://books.toscrape.com  Status: 200  Depth: 0  Content-Type: text/html
+  ╔══════════════════════════════════════╗
+  ║         ARACHNIDE  v1.0              ║
+  ╚══════════════════════════════════════╝
 
-    Summary:
-        Total Links : 73
-        Categories  : 51
-        Pages       : 21
-        Other       : 1
+  Target    : http://books.toscrape.com
+  Max Depth : 2
+  Workers   : 10
 
-    Categories:
-        - http://books.toscrape.com/category/books/add-a-comment_18/
-        - http://books.toscrape.com/category/books/art_25/
-        - http://books.toscrape.com/category/books/biography_10/
-        - http://books.toscrape.com/category/books/business_35/
-        - http://books.toscrape.com/category/books/childrens_11/
+  Crawling............
 
-    Pages:
-        - http://books.toscrape.com/catalogue/a-light-in-the-attic_1000/
-        - http://books.toscrape.com/catalogue/its-only-the-himalayas_981/
-        - http://books.toscrape.com/catalogue/libertarianism-for-beginners_982/
-        - http://books.toscrape.com/catalogue/mesaerion-the-best-science-fiction_983/
-        - http://books.toscrape.com/catalogue/olio_984/
-
-[+] URL: http://books.toscrape.com/category/books/  Status: 200  Depth: 1  Content-Type: text/html
-
-    Summary:
-        Total Links : 61
-        Categories  : 51
-        Pages       : 9
-        Other       : 1
-    ...
+  ┌─[ DEPTH 0 ]────────────────────────────────────────────────
+  │  [200] http://books.toscrape.com/
+  │       type: text/html  ·  50 links found
+  │
+  ├─[ DEPTH 1 ]── from: http://books.toscrape.com/
+  │  ├── [200] http://books.toscrape.com/catalogue/page-2.html  (text/html)
+  │  ├── [200] http://books.toscrape.com/category/books_1/  (text/html)
+  │  └── [200] http://books.toscrape.com/catalogue/mystery_3/  (text/html)
+  │
+  ├─[ DEPTH 2 ]── from: http://books.toscrape.com/catalogue/page-2.html
+  │  ├── [200] http://books.toscrape.com/catalogue/a-light-in-the-attic/  (text/html)
+  │  └── [200] http://books.toscrape.com/catalogue/tipping-the-velvet/  (text/html)
+  │
+  ├─[ DEPTH 2 ]── from: http://books.toscrape.com/category/books_1/
+  │  ├── [200] http://books.toscrape.com/catalogue/sharp-objects/  (text/html)
+  │  └── [404!] http://books.toscrape.com/catalogue/missing/  (-)
+  │
+  └────────────────────────────────────────────────────────────
+    142 URLs crawled  ·  depth 0: 1  ·  depth 1: 12  ·  depth 2: 129
 ```
+
+**Status suffixes:** plain number = 2xx success · `→` = redirect · `!` = 4xx client error · `!!` = 5xx server error · `ERR` = network failure
 
 ---
 
@@ -117,15 +135,15 @@ Arachnide is split into two crates:
 
 ### Core Modules
 
-| Module        | Responsibility                                                        |
-|---------------|-----------------------------------------------------------------------|
-| `config`      | Central `Config` struct; single source of truth for runtime settings  |
-| `fetcher`     | Async HTTP client (reqwest); handles timeout, retry, TLS toggle       |
-| `parser`      | HTML link extraction via `scraper`; deduplication and asset filtering |
-| `scheduler`   | Tokio `Semaphore` wrapper; enforces `--concurrency` limit             |
-| `crawler`     | BFS engine; `VecDeque` frontier, `DashSet` visited tracking           |
-| `event`       | `CrawlEvent` struct + unbounded mpsc channel for streaming results    |
-| `storage`     | Optional async file writer; mirrors URL path under output directory   |
+| Module        | Responsibility                                                                          |
+|---------------|-----------------------------------------------------------------------------------------|
+| `config`      | Central `Config` struct; single source of truth for runtime settings                    |
+| `fetcher`     | Async HTTP client (reqwest); exposes post-redirect final URL, handles timeout/retry/TLS |
+| `parser`      | HTML link extraction via `scraper`; deduplication and static asset filtering            |
+| `scheduler`   | Tokio `Semaphore` wrapper; enforces `--concurrency` limit on HTTP requests only         |
+| `crawler`     | BFS engine; level-by-level frontier, `HashSet` visited tracking, same-host scoping      |
+| `event`       | `CrawlEvent` struct (includes `parent_url`) + mpsc channel for streaming results        |
+| `storage`     | Optional async file writer; mirrors URL path under output directory                     |
 
 ### Data Flow
 ```
@@ -150,8 +168,9 @@ CLI args
 - **Basic URL normalization.** Fragment stripping and query parameter
   deduplication are not performed; `/?sort=asc` and `/?sort=desc` are
   treated as distinct URLs.
-- **Single-host only by design.** No explicit cross-domain filtering is
-  enforced; BFS will follow off-site links if present in the HTML.
+- **Single-host scoped by default.** Only links matching the seed URL's
+  hostname are followed. Use `--no-scope` to override, but be aware that
+  depth ≥2 without scoping can expand to an unmanageable number of URLs.
 - **Not suited for large-scale crawling.** The in-memory visited set and
   single-process model will not scale to millions of URLs.
 - **One retry only.** Transient failures beyond a single retry are silently
