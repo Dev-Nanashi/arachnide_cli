@@ -165,10 +165,6 @@ The following is a fictional demo against `http://demo.htb` at `--depth 2`.
 
 | Symbol / Label | Meaning |
 |---|---|
-| `[200]` | HTTP 2xx — success |
-| `[301→]` | HTTP 3xx — redirect (followed automatically) |
-| `[404!]` | HTTP 4xx — client error (still reported) |
-| `[500!!]` | HTTP 5xx — server error |
 | `[ERR]` | Network failure (timeout, DNS, etc.) |
 | `↳ external refs` | Links to other domains — shown but never crawled |
 | `↳ discovered (depth limit)` | Same-host links on the deepest page — shown but not crawled further |

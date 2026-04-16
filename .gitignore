@@ -1,11 +1,11 @@
 # ── Rust / Cargo ──────────────────────────────────────────────
-target/                  # Compiled artifacts (all profiles)
-**/*.rs.bk                # Rustfmt backup files
-Cargo.lock                # Uncomment below if publishing a lib crate (keep for binaries)
-# Cargo.lock              # Keep committed for binary crates (it is intentionally tracked)
+target/
+**/*.rs.bk
+Cargo.lock
+# Uncomment the line above only if this becomes a library crate
 
 # ── Output directory (--output flag) ──────────────────────────
-/output/                  # Default crawl output folder if user points --output here
+/output/
 crawl_output/
 
 # ── IDE / Editor ───────────────────────────────────────────────
